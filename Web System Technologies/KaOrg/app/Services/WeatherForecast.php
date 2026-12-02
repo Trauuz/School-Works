@@ -8,7 +8,6 @@ use Carbon\Exceptions\InvalidFormatException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Log;
 
 class WeatherForecast
 {
@@ -29,20 +28,20 @@ class WeatherForecast
                     'current' => 'weather_code,is_day,apparent_temperature,precipitation', 'hourly' => 'weather_code,precipitation_probability', 'forecast_days' => 2,
                 ]);
                 if (! $response->successful()) {
-                    throw new \UnexpectedValueException('provider_http_'.$response->status());
+                    throw new \UnexpectedValueException;
                 }
                 $data = $response->json();
                 if (! is_array($data) || ! isset($data['current']['weather_code'], $data['current']['apparent_temperature'], $data['current']['precipitation'], $data['current']['time'], $data['hourly']['time'], $data['hourly']['weather_code'], $data['hourly']['precipitation_probability'])) {
-                    throw new \UnexpectedValueException('missing_forecast_fields');
+                    throw new \UnexpectedValueException;
                 }
                 foreach (['time', 'weather_code', 'precipitation_probability'] as $field) {
                     if (! is_array($data['hourly'][$field])) {
-                        throw new \UnexpectedValueException('invalid_hourly_fields');
+                        throw new \UnexpectedValueException;
                     }
                 }
                 $timezone = $data['timezone'] ?? $user->weather_timezone ?? 'UTC';
                 if (! is_string($timezone) || ! in_array($timezone, \DateTimeZone::listIdentifiers(), true)) {
-                    throw new \UnexpectedValueException('invalid_timezone');
+                    throw new \UnexpectedValueException;
                 }
                 $now = CarbonImmutable::now($timezone);
                 $codes = [(int) $data['current']['weather_code']];
@@ -51,7 +50,7 @@ class WeatherForecast
                     $hour = CarbonImmutable::parse($time, $timezone);
                     if ($hour->gte($now) && $hour->lte($now->addHours(6))) {
                         if (! isset($data['hourly']['weather_code'][$index], $data['hourly']['precipitation_probability'][$index])) {
-                            throw new \UnexpectedValueException('incomplete_hourly_forecast');
+                            throw new \UnexpectedValueException;
                         }
                         $codes[] = (int) $data['hourly']['weather_code'][$index];
                         $probabilities[] = (int) $data['hourly']['precipitation_probability'][$index];
@@ -63,18 +62,7 @@ class WeatherForecast
             });
 
             return [...$forecast, 'city' => $city];
-        } catch (ConnectionException|\UnexpectedValueException|InvalidFormatException $exception) {
-            preg_match('/cURL error (\d+)/', $exception->getMessage(), $matches);
-            Log::warning('Weather lookup failed', [
-                'provider' => 'open-meteo',
-                'reason' => match (true) {
-                    $exception instanceof ConnectionException => 'connection_failure',
-                    $exception instanceof InvalidFormatException => 'invalid_forecast_time',
-                    default => $exception->getMessage(),
-                },
-                'curl_code' => isset($matches[1]) ? (int) $matches[1] : null,
-            ]);
-
+        } catch (ConnectionException|\UnexpectedValueException|InvalidFormatException) {
             return ['message' => 'Weather is temporarily unavailable.', 'condition' => null, 'city' => $city, 'updated_at' => null];
         }
     }
